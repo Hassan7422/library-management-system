@@ -1,0 +1,22 @@
+# Build output
+bin/
+obj/
+
+# User and IDE files
+*.user
+.vs/
+.vscode/
+.idea/
+
+# Local settings that must never be committed
+appsettings.Development.json
+appsettings.*.local.json
+*.local.json
+
+# Test and coverage output
+TestResults/
+*.trx
+
+# OS noise
+.DS_Store
+Thumbs.db
