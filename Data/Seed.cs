@@ -1,68 +1,77 @@
 using LMS.Models;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
-using System.Net;
+using System.ComponentModel.DataAnnotations;
 
 namespace LMS.Data
 {
     public class Seed
     {
-
         public static async Task SeedUsersAndRolesAsync(IApplicationBuilder applicationBuilder)
         {
-            
-                using (var serviceScope = applicationBuilder.ApplicationServices.CreateScope())
-                {
-                    //Roles
-                    var roleManager = serviceScope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+            // Roles are seeded by default. A local administrator is optional
+            // and must be explicitly configured outside source control.
+            var adminEmail = Environment.GetEnvironmentVariable("LMS_SEED_ADMIN_EMAIL");
+            var adminPassword = Environment.GetEnvironmentVariable("LMS_SEED_ADMIN_PASSWORD");
 
-                    if (!await roleManager.RoleExistsAsync(UserRoles.Admin))
-                        await roleManager.CreateAsync(new IdentityRole(UserRoles.Admin));
-                    if (!await roleManager.RoleExistsAsync(UserRoles.User))
-                        await roleManager.CreateAsync(new IdentityRole(UserRoles.User));
+            bool emailProvided = !string.IsNullOrWhiteSpace(adminEmail);
+            bool passwordProvided = !string.IsNullOrWhiteSpace(adminPassword);
+            if (emailProvided != passwordProvided)
+                throw new InvalidOperationException("Configure both LMS_SEED_ADMIN_EMAIL and LMS_SEED_ADMIN_PASSWORD, or neither.");
 
-                    //Users
-                    var userManager = serviceScope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
-                    string adminUserEmail = "admin@example.com";
+            if (emailProvided &&
+                (!new EmailAddressAttribute().IsValid(adminEmail) || adminPassword!.Length < 12))
+                throw new InvalidOperationException("Provide a valid administrator email and a unique password of at least 12 characters.");
 
-                    var adminUser = await userManager.FindByEmailAsync(adminUserEmail);
-                    if (adminUser == null)
-                    {
-                        var newAdminUser = new AppUser()
-                        {
-                            UserName = "Abdelrhman hamdy",
-                            Email = adminUserEmail,
-                            EmailConfirmed = true,
-                            Address="Qena",
-                            FirstName= "Abdelrhman",
-                            LastName="Hamdy",
-                            NationalID="00000000000000",
-                            BitrthDate= new DateTime(2003, 9, 9),
-                        };
-                        await userManager.CreateAsync(newAdminUser, "ChangeMe@123!");
-                        await userManager.AddToRoleAsync(newAdminUser, UserRoles.Admin);
-                    }
+            using var scope = applicationBuilder.ApplicationServices.CreateScope();
+            var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+            foreach (var role in new[] { UserRoles.Admin, UserRoles.User })
+            {
+                if (!await roleManager.RoleExistsAsync(role))
+                    EnsureSucceeded(await roleManager.CreateAsync(new IdentityRole(role)), "Role creation");
+            }
 
-                    string appUserEmail = "member@example.com";
+            if (!emailProvided)
+                return;
 
-                    var appUser = await userManager.FindByEmailAsync(appUserEmail);
-                    if (appUser == null)
-                    {
-                        var newAppUser = new AppUser()
-                        {
-                            UserName = "Mohmmed",
-                            Email = appUserEmail,
-                            EmailConfirmed = true,
-                            Address = "Qena",
-                            FirstName = "Mohammed",
-                            LastName = "Ahmed",
-                            NationalID = "00000000000000",
-                            BitrthDate = new DateTime(2003, 8, 8),
-                        };
-                        await userManager.CreateAsync(newAppUser, "ChangeMe@123!");
-                        await userManager.AddToRoleAsync(newAppUser, UserRoles.User);
-                    }
-                }       
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+            var existingUser = await userManager.FindByEmailAsync(adminEmail!);
+            if (existingUser != null)
+            {
+                // Never silently elevate, reset or change an existing account.
+                if (!await userManager.IsInRoleAsync(existingUser, UserRoles.Admin))
+                    throw new InvalidOperationException("The configured administrator email belongs to a non-admin account. No changes made to it.");
+                return;
+            }
+
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            // Create the new user and assign its role atomically. Failed role
+            // assignment rolls back this new account, not an existing account.
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var admin = new AppUser
+            {
+                UserName = adminEmail!,
+                Email = adminEmail!,
+                FirstName = "Local",
+                LastName = "Administrator",
+                Address = "Not provided",
+                NationalID = "00000000000000",
+                BitrthDate = new DateTime(2000, 1, 1)
+            };
+
+            EnsureSucceeded(await userManager.CreateAsync(admin, adminPassword!), "Administrator creation");
+            EnsureSucceeded(await userManager.AddToRoleAsync(admin, UserRoles.Admin), "Administrator role assignment");
+            await transaction.CommitAsync();
+        }
+
+        private static void EnsureSucceeded(IdentityResult result, string operation)
+        {
+            if (!result.Succeeded)
+            {
+                // Return error codes, not identity data or configured credentials.
+                var codes = string.Join(", ", result.Errors.Select(error => error.Code));
+                throw new InvalidOperationException($"{operation} failed ({codes}).");
+            }
         }
     }
 }

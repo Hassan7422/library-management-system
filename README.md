@@ -41,14 +41,25 @@ Repositories are registered scoped in `Program.cs`. Data access goes through `Ap
 
 ## Running it locally
 
-You need the .NET 7 SDK and a SQL Server instance.
+You need the .NET 7 SDK and an **isolated local** SQL Server instance. This repository is an archived learning project targeting a version of .NET that is [out of support](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core). Do not expose it to the internet or use it with real member data until the runtime, dependencies and application security have been reviewed and updated.
 
-1. Open `appsettings.json` and fill in `ConnectionStrings:DefaultConnection` and the three `CloudinarySettings` values. The committed file holds placeholders only. Cover upload needs the Cloudinary values; the rest of the app runs without them.
-2. Create the database: `dotnet ef database update`
-3. Seed the roles and the two starter accounts: `dotnet run seeddata`
-4. Run it: `dotnet run`
+1. Configure `ConnectionStrings__DefaultConnection` outside Git (environment variables or a local secret store). Cover uploads also need `CloudinarySettings__CloudName`, `CloudinarySettings__ApiKey` and `CloudinarySettings__ApiSecret`. Keep their real values out of `appsettings.json`, Git, screenshots and logs. The committed configuration contains placeholders only.
+2. Create the **local** database: `dotnet ef database update`.
+3. With both `LMS_SEED_ADMIN_EMAIL` and `LMS_SEED_ADMIN_PASSWORD` unset, run `dotnet run -- seeddata`. This creates the two roles but no accounts. The app then starts as usual; stop it when you are done.
+4. If an administrator is required for a new isolated installation, set both variables in the process environment using a unique email and a unique strong password (at least 12 characters, meeting Identity's password requirements). Do not put the password in the command line, source code, shell history or the README. For example, in Bash, using interactive prompts:
 
-The seeded admin account and the seeded member account both use the password `ChangeMe@123!`. Change it, or edit `Data/Seed.cs` before seeding, before putting this anywhere reachable.
+   ```bash
+   read -r -p 'Local admin email: ' LMS_SEED_ADMIN_EMAIL
+   read -r -s -p 'Unique admin password: ' LMS_SEED_ADMIN_PASSWORD; echo
+   export LMS_SEED_ADMIN_EMAIL LMS_SEED_ADMIN_PASSWORD
+   dotnet run -- seeddata
+   unset LMS_SEED_ADMIN_EMAIL LMS_SEED_ADMIN_PASSWORD
+   ```
+
+   Stop the running app with Ctrl+C before unsetting the variables. Use the equivalent secret-injection mechanism on Windows. An existing administrator is left unchanged; an existing non-admin account is never automatically promoted. The seeded profile values are synthetic placeholders for local testing; do not use this step to establish a real person's identity. No fixed member account is seeded; register a test member using the app.
+5. Run `dotnet run` normally for subsequent local sessions.
+
+If a database was initialized with the old starter accounts, changing this source does **not** remove them or invalidate their credentials. The database owner must disable or rotate previously created credentials, review sessions and remove any unused test accounts before exposing the application. Historical Git commits may still contain the former sample credentials; never reuse them. Do not change or test a live account or deployment as part of local setup.
 
 The repository also contains the build output from the machine it was developed on, under `bin/` and `obj/`. It is not needed to build or run the project.
 
